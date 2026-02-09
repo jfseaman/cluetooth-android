@@ -40,12 +40,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 class MainActivity : ComponentActivity() {
-    
+
     private val bluetoothAdapter: BluetoothAdapter? by lazy {
         val bluetoothManager = getSystemService(BluetoothManager::class.java)
         bluetoothManager?.adapter
     }
-    
+
     private val enableBluetoothLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -55,9 +55,9 @@ class MainActivity : ComponentActivity() {
             Log.w(TAG, "Bluetooth not enabled")
         }
     }
-    
+
     private var permissionCallback: ((Boolean) -> Unit)? = null
-    
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -70,34 +70,35 @@ class MainActivity : ComponentActivity() {
         }
         permissionCallback?.invoke(allGranted)
     }
-    
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        
+
         // Keep screen on while app is active
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        
+
         setContent {
             CluetoothScannerTheme {
                 CluetoothApp()
             }
         }
     }
-    
+
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     fun CluetoothApp() {
         val context = LocalContext.current
         val navController = rememberNavController()
-        
+
         val requiredPermissions = remember {
             buildList {
                 add(Manifest.permission.ACCESS_FINE_LOCATION)
                 add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                
+
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     add(Manifest.permission.BLUETOOTH_SCAN)
+                    add(Manifest.permission.BLUETOOTH_CONNECT)
                     add(Manifest.permission.BLUETOOTH_ADVERTISE)
                 } else {
                     add(Manifest.permission.BLUETOOTH)
@@ -105,26 +106,26 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        
+
         var allPermissionsGranted by remember { mutableStateOf(false) }
         var showPermissionRationale by remember { mutableStateOf(false) }
-        
+
         val serviceScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
         val locationService = remember { LocationService(context) }
         val bleScanService = remember { BleScanService(context, locationService) }
         val uploadService = remember { UploadService(context) }
         val storageService = remember { StorageService(context, serviceScope, uploadService) }
-        
+
         val scanViewModel: ScanViewModel = viewModel {
             ScanViewModel(bleScanService, locationService, storageService, uploadService)
         }
-        
+
         LaunchedEffect(Unit) {
             val hasAllPermissions = requiredPermissions.all { permission ->
                 ContextCompat.checkSelfPermission(context, permission) == PermissionChecker.PERMISSION_GRANTED
             }
             allPermissionsGranted = hasAllPermissions
-            
+
             if (!hasAllPermissions) {
                 permissionCallback = { granted ->
                     allPermissionsGranted = granted
@@ -139,12 +140,12 @@ class MainActivity : ComponentActivity() {
                 checkBluetoothAndStartScanning()
             }
         }
-        
+
         val bottomSheetState = rememberModalBottomSheetState()
         var showBottomSheet by remember { mutableStateOf(false) }
         val selectedItem by scanViewModel.selectedItem.collectAsState()
-        
-        
+
+
         if (allPermissionsGranted) {
             NavHost(
                 navController = navController,
@@ -161,7 +162,7 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
-                
+
                 composable("upload") {
                     UploadStatusScreen(
                         storageService = storageService,
@@ -173,7 +174,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-            
+
             if (showBottomSheet && selectedItem != null) {
                 ModalBottomSheet(
                     onDismissRequest = {
@@ -208,19 +209,19 @@ class MainActivity : ComponentActivity() {
             )
         }
     }
-    
+
     private fun checkBluetoothAndStartScanning() {
         if (bluetoothAdapter == null) {
             Log.e(TAG, "Bluetooth not supported")
             return
         }
-        
+
         if (!bluetoothAdapter!!.isEnabled) {
             val enableBtIntent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
             enableBluetoothLauncher.launch(enableBtIntent)
         }
     }
-    
+
     @Composable
     fun PermissionScreen(
         requiredPermissions: List<String>,
@@ -242,14 +243,14 @@ class MainActivity : ComponentActivity() {
                     style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.padding(bottom = 16.dp)
                 )
-                
+
                 Text(
                     text = "This app requires Bluetooth and Location permissions to scan for nearby devices.",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(bottom = 24.dp),
                     textAlign = TextAlign.Center
                 )
-                
+
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -263,7 +264,7 @@ class MainActivity : ComponentActivity() {
                             style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
-                        
+
                         requiredPermissions.forEach { permission ->
                             Text(
                                 text = "• ${getPermissionDisplayName(permission)}",
@@ -273,7 +274,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                
+
                 Button(
                     onClick = onRequestPermissions,
                     modifier = Modifier.fillMaxWidth()
@@ -283,19 +284,20 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    
+
     private fun getPermissionDisplayName(permission: String): String {
         return when (permission) {
             Manifest.permission.ACCESS_FINE_LOCATION -> "Precise Location"
             Manifest.permission.ACCESS_COARSE_LOCATION -> "Approximate Location"
             Manifest.permission.BLUETOOTH_SCAN -> "Bluetooth Scanning"
+            Manifest.permission.BLUETOOTH_CONNECT -> "Bluetooth Connecting"
             Manifest.permission.BLUETOOTH_ADVERTISE -> "Bluetooth Advertising"
             Manifest.permission.BLUETOOTH -> "Bluetooth"
             Manifest.permission.BLUETOOTH_ADMIN -> "Bluetooth Administration"
             else -> permission.substringAfterLast(".")
         }
     }
-    
+
     companion object {
         private const val TAG = "MainActivity"
     }

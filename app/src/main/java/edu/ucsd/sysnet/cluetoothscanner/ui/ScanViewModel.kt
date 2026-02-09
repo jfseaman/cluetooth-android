@@ -28,7 +28,7 @@ data class DisplayItem(
 ) {
     val isStale: Boolean
         get() = ChronoUnit.SECONDS.between(lastSeen, Instant.now()) > 30
-    
+
     val rssiColor: RssiColor
         get() = when {
             rssi == null -> RssiColor.GREY
@@ -48,27 +48,27 @@ class ScanViewModel(
     private val storageService: StorageService,
     private val uploadService: UploadService
 ) : ViewModel() {
-    
+
     private val _scanItems = MutableStateFlow<List<DisplayItem>>(emptyList())
     val scanItems: StateFlow<List<DisplayItem>> = _scanItems.asStateFlow()
-    
+
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
-    
+
     private val _currentLocation = MutableStateFlow<Location?>(null)
     val currentLocation: StateFlow<Location?> = _currentLocation.asStateFlow()
-    
+
     private val _selectedItem = MutableStateFlow<DisplayItem?>(null)
     val selectedItem: StateFlow<DisplayItem?> = _selectedItem.asStateFlow()
-    
+
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
-    
+
     private val deviceMap = mutableMapOf<String, DisplayItem>()
     private val deviceOrder = mutableListOf<String>()  // Preserve insertion order
-    
+
     private var periodicUploadJob: Job? = null
-    
+
     init {
         startLocationUpdates()
         observeBleScanResults()
@@ -78,10 +78,10 @@ class ScanViewModel(
         // Start periodic upload when app is running
         startPeriodicUpload()
     }
-    
+
     private fun startLocationUpdates() {
         locationService.startLocationUpdates()
-        
+
         // If location services are disabled, periodically retry
         if (!locationService.isLocationEnabled()) {
             viewModelScope.launch {
@@ -92,11 +92,11 @@ class ScanViewModel(
             }
         }
     }
-    
+
     fun retryLocationUpdates() {
         locationService.forceRestartLocationUpdates()
     }
-    
+
     private fun observeBleScanResults() {
         viewModelScope.launch {
             bleScanService.scanFlow.collect { record ->
@@ -105,7 +105,7 @@ class ScanViewModel(
             }
         }
     }
-    
+
     private fun observeLocationUpdates() {
         viewModelScope.launch {
             locationService.currentLocation.collect { location ->
@@ -113,11 +113,10 @@ class ScanViewModel(
             }
         }
     }
-    
+
     private fun processNewRecord(record: BleRecord) {
-        val packet = BleParser.parseAdvertisementData(record.raw)
-        val deviceName = BleParser.extractDeviceName(packet) ?: "Unknown"
-        
+        val deviceName = record.name ?: "Unknown"
+
         // Update record with current location if available
         val currentLoc = _currentLocation.value
         val updatedRecord = if (currentLoc != null) {
@@ -129,7 +128,7 @@ class ScanViewModel(
         } else {
             record
         }
-        
+
         val displayItem = DisplayItem(
             mac = record.mac,
             name = deviceName,
@@ -137,7 +136,7 @@ class ScanViewModel(
             lastSeen = Instant.now(),
             record = updatedRecord
         )
-        
+
         // Only add new devices if we haven't reached the limit
         if (!deviceMap.containsKey(record.mac)) {
             if (deviceMap.size < MAX_DEVICES) {
@@ -152,27 +151,27 @@ class ScanViewModel(
             // Update existing device in place
             deviceMap[record.mac] = displayItem
         }
-        
+
         // Maintain insertion order, not sorted by lastSeen
         _scanItems.value = deviceOrder.mapNotNull { mac -> deviceMap[mac] }
     }
-    
+
     fun startScanning() {
         val success = bleScanService.startScanning()
         _isScanning.value = success
     }
-    
+
     fun stopScanning() {
         viewModelScope.launch {
             // Stop scanning and wait for all pending callbacks to be processed
             bleScanService.stopScanningAndWait()
             _isScanning.value = false
-            
+
             // Now flush all buffered data
             storageService.forceFlush()
         }
     }
-    
+
     fun toggleScanning() {
         if (_isScanning.value) {
             stopScanning()
@@ -180,21 +179,21 @@ class ScanViewModel(
             startScanning()
         }
     }
-    
+
     fun clearScanList() {
         deviceMap.clear()
         deviceOrder.clear()
         _scanItems.value = emptyList()
     }
-    
+
     fun selectItem(item: DisplayItem) {
         _selectedItem.value = item
     }
-    
+
     fun clearSelection() {
         _selectedItem.value = null
     }
-    
+
     fun refreshScanList() {
         _isRefreshing.value = true
         clearScanList()
@@ -207,7 +206,7 @@ class ScanViewModel(
             _isRefreshing.value = false
         }
     }
-    
+
     fun getLocationString(): String {
         val location = _currentLocation.value
         return if (location != null) {
@@ -220,7 +219,7 @@ class ScanViewModel(
             }
         }
     }
-    
+
     fun getLocationAccuracy(): String {
         val location = _currentLocation.value
         return if (location != null && location.hasAccuracy()) {
@@ -229,7 +228,7 @@ class ScanViewModel(
             "No accuracy"
         }
     }
-    
+
     private fun startPeriodicUpload() {
         periodicUploadJob = viewModelScope.launch {
             while (true) {
@@ -238,25 +237,25 @@ class ScanViewModel(
             }
         }
     }
-    
+
     private fun stopPeriodicUpload() {
         periodicUploadJob?.cancel()
         periodicUploadJob = null
     }
-    
+
     override fun onCleared() {
         super.onCleared()
         stopPeriodicUpload()
         bleScanService.cleanup()
         locationService.cleanup()
         storageService.cleanup()
-        
+
         // Flush any remaining data before cleanup
         viewModelScope.launch {
             storageService.forceFlush()
         }
     }
-    
+
     companion object {
         private const val MAX_DEVICES = 100
         private const val UPLOAD_INTERVAL_MS = 30 * 1000L // 30 seconds
